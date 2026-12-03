@@ -4,7 +4,17 @@ import subprocess
 import tempfile
 from pathlib import Path
 from flask import request, jsonify, render_template, send_file
-from pdf2docx import Converter
+from conversion_limits import convert_pdf_to_docx
+
+def _send_disk_file(path, **kwargs):
+    stream = open(path, "rb")
+    try:
+        response = send_file(stream, **kwargs)
+        response.content_length = os.fstat(stream.fileno()).st_size
+        return response
+    except Exception:
+        stream.close()
+        raise
 
 def register_word_editor(app):
     @app.get("/editor-word")
@@ -24,12 +34,10 @@ def register_word_editor(app):
                     file.save(target)
                 else:
                     file.save(source)
-                    converter = Converter(str(source))
-                    try:
-                        converter.convert(str(target), multi_processing=False)
-                    finally:
-                        converter.close()
-                return send_file(io.BytesIO(target.read_bytes()), mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document", download_name="document.docx")
+                    convert_pdf_to_docx(source, target)
+                return _send_disk_file(target, mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document", download_name="document.docx")
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
         except Exception:
             return jsonify(error="No se pudo convertir el documento. Comprueba que no esté protegido."), 400
 
@@ -78,6 +86,8 @@ def register_word_editor(app):
                                 return jsonify(error="Una imagen supera 5 MB."), 413
                             from PIL import Image
                             with Image.open(io.BytesIO(raw)) as im:
+                                if im.width * im.height > 16000000:
+                                    return jsonify(error="Imagen demasiado grande (máximo 16 megapíxeles)."), 413
                                 im.thumbnail((2400,2400))
                                 name = "image-"+str(len(list(Path(tmp).glob("image-*.png"))))+".png"
                                 im.save(Path(tmp)/name, "PNG")
@@ -90,6 +100,6 @@ def register_word_editor(app):
                 subprocess.run(["libreoffice","-env:UserInstallation="+(Path(tmp)/"profile").as_uri(),"--headless","--convert-to",fmt,"--outdir",tmp,str(source)], check=True, timeout=90, capture_output=True)
                 if not target.exists():
                     raise RuntimeError("conversion failed")
-                return send_file(io.BytesIO(target.read_bytes()), as_attachment=True, download_name="documento_editado."+fmt)
+                return _send_disk_file(target, as_attachment=True, download_name="documento_editado."+fmt)
         except Exception:
             return jsonify(error="No se pudo exportar el documento."), 400
