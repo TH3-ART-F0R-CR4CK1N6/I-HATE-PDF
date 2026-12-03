@@ -22,7 +22,12 @@ COPY . .
 
 RUN mkdir -p /app/tmp
 
-ENV PORT=10000
+ENV PORT=10000 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1 \
+    MALLOC_ARENA_MAX=2
 EXPOSE 10000
 
-CMD ["gunicorn", "-w", "2", "-k", "gthread", "--threads", "4", "-b", "0.0.0.0:10000", "--timeout", "300", "app:app"]
+CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "2", "--max-requests", "20", "--max-requests-jitter", "5", "-b", "0.0.0.0:10000", "--timeout", "300", "app:app"]
