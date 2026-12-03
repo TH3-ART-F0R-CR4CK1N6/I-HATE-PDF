@@ -4,6 +4,7 @@ import re
 import json
 import base64
 import tempfile
+import math
 import fitz
 from PIL import Image, ImageDraw, ImageFont
 from flask import render_template, request, send_file, jsonify
@@ -19,8 +20,10 @@ def _hex_rgb(value):
 def _draw_annotations(page, annotations):
     if not annotations:
         return
-    width = max(1, int(page.rect.width * 2))
-    height = max(1, int(page.rect.height * 2))
+    scale = min(2, 3000 / max(page.rect.width, page.rect.height, 1),
+                math.sqrt(6000000 / max(page.rect.width * page.rect.height, 1)))
+    width = max(1, int(page.rect.width * scale))
+    height = max(1, int(page.rect.height * scale))
     layer = Image.new("RGBA", (width, height), (255, 255, 255, 0))
     draw = ImageDraw.Draw(layer, "RGBA")
 
@@ -73,7 +76,9 @@ def _draw_annotations(page, annotations):
                 if len(raw) > 5 * 1024 * 1024:
                     continue
                 with Image.open(io.BytesIO(raw)) as source:
-                    source.load()
+                    if source.width * source.height > 16000000:
+                        continue
+                    source.thumbnail((width, height), Image.Resampling.LANCZOS)
                     image = source.convert("RGBA")
                 box_w = max(1, int(float(item.get("w", .25)) * width))
                 box_h = max(1, int(float(item.get("h", .18)) * height))
@@ -179,16 +184,16 @@ def register_editor(app):
         if not uploaded:
             return jsonify({"error": "Selecciona un PDF."}), 400
         try:
-            raw = uploaded.read(100 * 1024 * 1024 + 1)
-            if len(raw) > 100 * 1024 * 1024:
-                return jsonify({"error": "PDF demasiado grande."}), 413
-            with fitz.open(stream=raw, filetype="pdf") as doc:
-                if doc.needs_pass:
-                    return jsonify({"error": "Desbloquea el PDF primero."}), 400
-                index = int(request.form.get("page", "0"))
-                if not 0 <= index < doc.page_count:
-                    return jsonify({"error": "Página inválida."}), 400
-                return jsonify({"spans": _text_spans(doc[index])})
+            with tempfile.TemporaryDirectory() as work:
+                path = os.path.join(work, "source.pdf")
+                uploaded.save(path)
+                with fitz.open(path) as doc:
+                    if doc.needs_pass:
+                        return jsonify({"error": "Desbloquea el PDF primero."}), 400
+                    index = int(request.form.get("page", "0"))
+                    if not 0 <= index < doc.page_count:
+                        return jsonify({"error": "Página inválida."}), 400
+                    return jsonify({"spans": _text_spans(doc[index])})
         except Exception:
             return jsonify({"error": "No se pudo analizar el texto del PDF."}), 400
 
@@ -236,10 +241,8 @@ def register_editor(app):
                     _draw_annotations(page, op.get("annotations", []))
                 doc.save(output, garbage=4, deflate=True)
                 doc.close()
-                with open(output, "rb") as result_file:
-                    pdf_bytes = io.BytesIO(result_file.read())
-                pdf_bytes.seek(0)
-                return send_file(pdf_bytes, as_attachment=True, download_name="documento_editado.pdf", mimetype="application/pdf")
+                from word_editor_routes import _send_disk_file
+                return _send_disk_file(output, as_attachment=True, download_name="documento_editado.pdf", mimetype="application/pdf")
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             return jsonify({"error": "Los datos de edición no son válidos: " + str(exc)}), 400
         except Exception as exc:
