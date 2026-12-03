@@ -5,16 +5,16 @@ import shutil
 import zipfile
 import subprocess
 import tempfile
+import threading
 
 from flask import Flask, request, render_template, send_file, jsonify, after_this_request
 from keepalive import start_keep_alive
 
 from pypdf import PdfReader, PdfWriter
 import pikepdf
-from pdf2image import convert_from_path
+from pdf2image import convert_from_path, pdfinfo_from_path
 import img2pdf
 from PIL import Image
-from pdf2docx import Converter
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 
@@ -22,13 +22,33 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TMP_DIR = os.path.join(BASE_DIR, "tmp")
 os.makedirs(TMP_DIR, exist_ok=True)
 
-MAX_CONTENT_LENGTH = 100 * 1024 * 1024  # 100 MB por request
+MAX_CONTENT_LENGTH = int(os.environ.get('MAX_UPLOAD_MB', '25')) * 1024 * 1024
 
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 app = Flask(__name__, template_folder=TEMPLATES_DIR, static_folder=STATIC_DIR)
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
+_processing_slot = threading.BoundedSemaphore(1)
+
+@app.before_request
+def limit_processing():
+    if request.method == "POST" and request.path.startswith("/api/"):
+        if not _processing_slot.acquire(blocking=False):
+            return jsonify(error="El servidor está procesando otro documento. Intenta nuevamente en unos momentos."), 503
+        from flask import g
+        g.processing_slot = True
+
+@app.teardown_request
+def release_processing(error=None):
+    from flask import g
+    if g.pop("processing_slot", False):
+        _processing_slot.release()
+
+@app.errorhandler(413)
+def upload_too_large(error):
+    return jsonify(error=f"La solicitud supera el límite de {MAX_CONTENT_LENGTH // (1024 * 1024)} MB."), 413
+
 
 
 def work_dir():
@@ -217,13 +237,16 @@ def api_pdf_to_jpg():
     try:
         in_path = os.path.join(wd, f.filename)
         f.save(in_path)
-        images = convert_from_path(in_path, dpi=150)
+        total = int(pdfinfo_from_path(in_path, timeout=30)["Pages"])
         zip_path = os.path.join(wd, "imagenes.zip")
         with zipfile.ZipFile(zip_path, "w") as zf:
-            for i, img in enumerate(images):
-                img_path = os.path.join(wd, f"pagina_{i+1}.jpg")
-                img.save(img_path, "JPEG")
-                zf.write(img_path, f"pagina_{i+1}.jpg")
+            for i in range(1, total + 1):
+                paths = convert_from_path(in_path, dpi=150, first_page=i, last_page=i,
+                    fmt="jpeg", output_folder=wd, paths_only=True, thread_count=1,
+                    size=3000, timeout=60)
+                for img_path in paths:
+                    zf.write(img_path, f"pagina_{i}.jpg")
+                    os.remove(img_path)
         return send_and_cleanup(zip_path, "imagenes.zip", wd)
     except Exception as e:
         cleanup(wd)
@@ -243,13 +266,16 @@ def api_jpg_to_pdf():
             path = os.path.join(wd, f.filename)
             f.save(path)
             # Convertir a RGB por si es PNG con transparencia
-            img = Image.open(path).convert("RGB")
             fixed_path = path + "_rgb.jpg"
-            img.save(fixed_path, "JPEG")
+            with Image.open(path) as original:
+                if original.width * original.height > 20000000:
+                    raise ValueError("Imagen demasiado grande (máximo 20 megapíxeles).")
+                with original.convert("RGB") as img:
+                    img.save(fixed_path, "JPEG")
             img_paths.append(fixed_path)
         out_path = os.path.join(wd, "imagenes.pdf")
         with open(out_path, "wb") as out:
-            out.write(img2pdf.convert(img_paths))
+            img2pdf.convert(img_paths, outputstream=out)
         return send_and_cleanup(out_path, "imagenes.pdf", wd)
     except Exception as e:
         cleanup(wd)
@@ -267,9 +293,8 @@ def api_pdf_to_word():
         in_path = os.path.join(wd, f.filename)
         f.save(in_path)
         out_path = os.path.join(wd, "convertido.docx")
-        cv = Converter(in_path)
-        cv.convert(out_path)
-        cv.close()
+        from conversion_limits import convert_pdf_to_docx
+        convert_pdf_to_docx(in_path, out_path)
         return send_and_cleanup(out_path, "convertido.docx", wd)
     except Exception as e:
         cleanup(wd)
