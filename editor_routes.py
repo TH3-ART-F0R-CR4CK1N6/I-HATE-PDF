@@ -87,7 +87,111 @@ def _draw_annotations(page, annotations):
     page.insert_image(page.rect, stream=buffer.getvalue(), overlay=True)
 
 
+
+def _text_spans(page):
+    spans = []
+    for block in page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)["blocks"]:
+        for line in block.get("lines", []):
+            if line.get("dir") != (1.0, 0.0) or line.get("wmode", 0):
+                continue
+            for s in line["spans"]:
+                if s["text"].strip():
+                    spans.append({k: s[k] for k in ("text", "bbox", "origin", "font", "size", "color", "flags")})
+    return spans
+
+
+def _replace_text(page, edits):
+    if not edits:
+        return
+    if not isinstance(edits, list) or len(edits) > 200:
+        raise ValueError("Demasiadas ediciones de texto.")
+    spans = _text_spans(page)
+    prepared = []
+    seen = set()
+    for edit in edits:
+        index = int(edit["index"])
+        if index < 0 or index >= len(spans) or index in seen:
+            raise ValueError("Selección de texto inválida.")
+        seen.add(index)
+        s = spans[index]
+        value = edit["text"]
+        if not isinstance(value, str) or len(value) > 1000 or "\n" in value or "\r" in value:
+            raise ValueError("Usa texto de una sola línea (máximo 1000 caracteres).")
+        if value == s["text"]:
+            continue
+        rect = fitz.Rect(s["bbox"])
+        # Use the middle of the glyph box to avoid touching adjacent lines.
+        area = fitz.Rect(rect.x0, rect.y0 + rect.height * .35, rect.x1, rect.y1 - rect.height * .35)
+        if any(area.intersects(fitz.Rect(other["bbox"])) for j, other in enumerate(spans) if j != index):
+            raise ValueError("El texto seleccionado se superpone con otro bloque; no se modificó.")
+        flags = s["flags"]
+        bold, italic = bool(flags & 16), bool(flags & 2)
+        family = "cour" if flags & 8 else "ti" if flags & 4 else "helv"
+        suffix = ("bi" if bold and italic else "bo" if bold else "it" if italic else "")
+        if family == "ti":
+            fontname = {"":"tiro","bo":"tibo","it":"tiit","bi":"tibi"}[suffix]
+        elif family == "cour":
+            fontname = {"":"cour","bo":"cobo","it":"coit","bi":"cobi"}[suffix]
+        else:
+            fontname = {"":"helv","bo":"hebo","it":"heit","bi":"hebi"}[suffix]
+        font = fitz.Font(fontname)
+        fontbuffer = None
+        for info in page.get_fonts(full=True):
+            if info[3].split("+")[-1] != s["font"].split("+")[-1]:
+                continue
+            try:
+                data = page.parent.extract_font(info[0])[3]
+                candidate = fitz.Font(fontbuffer=data)
+                if data and all(candidate.has_glyph(ord(ch)) for ch in value):
+                    font, fontbuffer = candidate, data
+                    break
+            except Exception:
+                continue
+        if any(not font.has_glyph(ord(ch)) for ch in value):
+            raise ValueError("La fuente no admite todos los caracteres solicitados.")
+        size = s["size"]
+        length = font.text_length(value, fontsize=size)
+        if length > rect.width + .1:
+            if not edit.get("fit"):
+                raise ValueError("El texto nuevo no cabe. Activa el ajuste al espacio.")
+            size *= rect.width / length
+            if size < s["size"] * .65:
+                raise ValueError("El texto es demasiado largo para el espacio original.")
+        prepared.append((s, value, area, fontname, fontbuffer, size, index))
+    for s, value, area, name, buffer, size, index in prepared:
+        page.add_redact_annot(area, fill=False, cross_out=False)
+    if prepared:
+        page.apply_redactions(images=0, graphics=0, text=0)
+    for s, value, area, name, buffer, size, index in prepared:
+        if not value:
+            continue
+        if buffer:
+            name = "EditFont" + str(index)
+            page.insert_font(fontname=name, fontbuffer=buffer)
+        color = tuple(((s["color"] >> shift) & 255) / 255 for shift in (16, 8, 0))
+        page.insert_text(s["origin"], value, fontname=name, fontsize=size, color=color)
+
+
 def register_editor(app):
+    @app.post("/api/editor/text")
+    def inspect_text():
+        uploaded = request.files.get("file")
+        if not uploaded:
+            return jsonify({"error": "Selecciona un PDF."}), 400
+        try:
+            raw = uploaded.read(100 * 1024 * 1024 + 1)
+            if len(raw) > 100 * 1024 * 1024:
+                return jsonify({"error": "PDF demasiado grande."}), 413
+            with fitz.open(stream=raw, filetype="pdf") as doc:
+                if doc.needs_pass:
+                    return jsonify({"error": "Desbloquea el PDF primero."}), 400
+                index = int(request.form.get("page", "0"))
+                if not 0 <= index < doc.page_count:
+                    return jsonify({"error": "Página inválida."}), 400
+                return jsonify({"spans": _text_spans(doc[index])})
+        except Exception:
+            return jsonify({"error": "No se pudo analizar el texto del PDF."}), 400
+
     @app.get("/editor")
     def visual_editor():
         return render_template("editor.html")
@@ -127,6 +231,7 @@ def register_editor(app):
                     rotation = int(op.get("rotation", 0)) % 360
                     if rotation not in (0, 90, 180, 270):
                         rotation = 0
+                    _replace_text(page, op.get("textEdits", []))
                     page.set_rotation(rotation)
                     _draw_annotations(page, op.get("annotations", []))
                 doc.save(output, garbage=4, deflate=True)
