@@ -520,6 +520,8 @@ def debug_files():
 
 from editor_routes import register_editor
 register_editor(app)
+from word_editor_routes import register_word_editor
+register_word_editor(app)
 
 if __name__ == "__main__":
     # Iniciar keep-alive thread
