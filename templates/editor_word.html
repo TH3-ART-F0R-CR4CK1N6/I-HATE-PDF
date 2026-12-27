@@ -1,8 +1,33 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editor de documentos | iHatePdf</title><style>
 *{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#243047;font:15px system-ui,sans-serif}header{background:#203d69;color:white;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}header a{color:white;text-decoration:none;font-weight:bold}header span{flex:1}button,select,input{font:inherit}button,select,.upload{border:1px solid #cdd4df;background:white;border-radius:5px;padding:8px 11px;cursor:pointer;color:#243047}button:disabled{opacity:.5;cursor:not-allowed}.primary{background:#d83648;color:white;border-color:#d83648}.ribbon{position:sticky;top:0;background:white;border-bottom:1px solid #cdd4df;padding:10px 16px;display:flex;gap:6px;flex-wrap:wrap;z-index:2}.ribbon button{min-width:34px}.work{padding:24px;overflow:auto}.paper{width:min(794px,100%);min-height:1123px;margin:auto;padding:64px;background:white;box-shadow:0 3px 18px #26374c22;outline:none;font:11pt Arial;overflow-wrap:break-word}.paper img{max-width:100%;height:auto}.paper table{border-collapse:collapse;max-width:100%}.paper td,.paper th{border:1px solid #aaa;padding:5px}.status{padding:10px 20px;background:white;color:#44546a}.notice{font-size:13px;padding:10px 20px;background:#f8fafc}.hidden{display:none}@media(max-width:600px){.work{padding:8px}.paper{padding:24px;min-height:700px}}
  .loading-screen[hidden]{display:none}.loading-screen{position:fixed;inset:0;z-index:9999;background:#17243cb8;backdrop-filter:blur(5px);display:grid;place-items:center;padding:20px}.loading-card{width:min(420px,100%);background:white;border-radius:18px;padding:30px;text-align:center;box-shadow:0 18px 70px #0004}.loading-icon{width:52px;height:52px;border:5px solid #e2e8f0;border-top-color:#d83648;border-radius:50%;margin:0 auto 18px;animation:loadspin .85s linear infinite}.loading-card h2{margin:0 0 8px;font-size:21px}.loading-card p{color:#64748b;overflow-wrap:anywhere}.loading-card progress{width:100%;height:12px;accent-color:#d83648}.loading-card small{display:block;margin:14px 0;color:#64748b}.loading-card button{margin-top:8px}@keyframes loadspin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.loading-icon{animation:none}}
+</style><style>
+/* Aurum design: Word-like workspace */
+:root{--gold:#d9ad55;--gold-light:#f6dca0;--ink:#151a21;--surface:#202731;--border:#424b57;--text:#f5f1e8;--muted:#aeb5c0}
+body{background:#181e26;color:var(--text)}
+header{background:#161c24;border-bottom:1px solid var(--border);gap:12px;min-height:72px}
+header a:first-child{font-size:21px;letter-spacing:-.045em;color:var(--gold-light)}
+header>a:not(:first-child){color:#d0d4db;text-decoration:none;font-size:13px}
+header>a:not(:first-child):hover{color:var(--gold-light)}
+header span{font-size:13px;color:var(--muted);min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button,select,.upload{border-radius:9px;border-color:var(--border);background:#303844;color:var(--text);transition:.15s}
+button:hover:not(:disabled),.upload:hover{border-color:var(--gold);background:#38424f}
+.primary{background:linear-gradient(110deg,#f3d487,#c6943e)!important;color:#17191d!important;border:0!important;font-weight:800}
+.ribbon{top:0;background:#202731;border-color:var(--border);gap:8px;padding:12px 19px;box-shadow:0 5px 20px #0002}
+.ribbon select{min-height:37px}.ribbon label{display:flex;align-items:center;gap:7px;color:#d9dde4;font-size:13px}.ribbon input[type=color]{cursor:pointer}
+.work{padding:35px 20px;background:radial-gradient(ellipse at top,#323a45,#171d25 74%);min-height:calc(100vh - 240px)}
+.paper{background:#fffcf5;color:#20252c;border-radius:4px;box-shadow:0 20px 65px #0008;line-height:1.55}
+.paper:focus{box-shadow:0 20px 65px #0008,0 0 0 3px #b7914f66}
+.status{background:#161c24;border-top:1px solid var(--border);color:#c7d0da}
+.notice{background:#342f22;border-bottom:1px solid #74613d;color:#ead6ac;padding:11px 20px}
+.loading-screen{background:#070a0fd2}.loading-card{background:#242c36;color:var(--text);border:1px solid #68573b}
+.loading-card p,.loading-card small{color:var(--muted)}.loading-icon{border-color:#4d5258;border-top-color:var(--gold)}
+.loading-card progress{accent-color:var(--gold)}
+button:focus-visible,select:focus-visible,.upload:focus-within{outline:2px solid var(--gold-light);outline-offset:2px}
+@media(max-width:620px){header{padding:13px;gap:10px}.ribbon{padding:9px;gap:5px}.ribbon button{min-width:31px}.work{padding:13px 8px}.paper{padding:25px;min-height:680px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style></head><body>
-<header><a href="/">iHatePdf</a><span id="name">Editor de documentos</span><label class="upload">Abrir PDF o Word<input id="file" type="file" accept=".pdf,.docx" hidden></label><a href="/editor">Editor visual</a><button id="word" disabled>Descargar Word</button><button id="pdf" class="primary" disabled>Descargar PDF</button></header>
+<header><a href="/">iHatePdf</a><span id="name">Editor de documentos</span><label class="upload">Abrir PDF o Word<input id="file" type="file" accept=".pdf,.docx" hidden></label><a href="/editor">Editor visual ↗</a><button id="word" disabled>Descargar Word</button><button id="pdf" class="primary" disabled>Descargar PDF</button></header>
 <div class="ribbon" id="ribbon">
 <button data-cmd="undo" title="Deshacer">↶</button><button data-cmd="redo" title="Rehacer">↷</button>
 <select id="font" aria-label="Fuente"><option>Arial</option><option>Calibri</option><option>Times New Roman</option><option>Georgia</option><option>Verdana</option><option>Courier New</option></select>
@@ -12,8 +37,8 @@
 <button data-cmd="justifyLeft">Izq.</button><button data-cmd="justifyCenter">Centro</button><button data-cmd="justifyRight">Der.</button><button data-cmd="justifyFull">Justificar</button>
 <button data-cmd="insertUnorderedList">• Lista</button><button data-cmd="insertOrderedList">1. Lista</button>
 <button id="image">Imagen</button><input id="image-file" type="file" accept="image/png,image/jpeg" hidden><button id="table">Tabla</button><button id="remove-image">Quitar imagen</button>
-</div><div class="notice">Edita directamente como en Word. La conversión puede cambiar el diseño, fuentes y saltos de página; los PDF escaneados requieren OCR.</div>
-<div class="work"><div id="paper" class="paper" contenteditable="false" spellcheck="true" aria-label="Documento editable"><h1>Abre un documento</h1><p>Selecciona un PDF o Word para comenzar a editarlo aquí.</p></div></div><div id="status" class="status" role="status">Sin documento abierto</div>
+</div><div class="notice">✦ Edita directamente como en Word. La conversión puede cambiar el diseño, fuentes y saltos de página; los PDF escaneados requieren OCR.</div>
+<div class="work"><div id="paper" class="paper" contenteditable="false" spellcheck="true" aria-label="Documento editable"><h1>Abre un documento</h1><p>Selecciona un PDF o Word para comenzar a editarlo aquí.</p></div></div><div id="status" class="status" role="status" aria-live="polite">Sin documento abierto</div>
 <div id="loading-screen" class="loading-screen" hidden role="dialog" aria-modal="true" aria-labelledby="loading-title"><div class="loading-card"><div class="loading-icon" aria-hidden="true"></div><h2 id="loading-title">Abriendo documento</h2><p id="loading-file"></p><p id="loading-stage" role="status" aria-live="polite">Preparando archivo…</p><progress id="loading-progress" max="100" aria-label="Progreso de subida"></progress><small>No cierres esta página durante el procesamiento.</small><button id="loading-cancel" type="button">Cancelar</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script><script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script><script>
 const $=id=>document.getElementById(id),paper=$("paper");let ready=false,busy=false,range=null,selectedImage=null;
