@@ -9,14 +9,25 @@
 <body>
 
 <header class="topbar">
-  <div class="brand">📄 <span class="hate">iHate</span>Pdf</div>
-  <div class="tagline">Herramientas de PDF gratuitas y faciles de usar (Como tu corazón)</div>
+  <a class="brand" href="/" aria-label="I Hate PDF, inicio"><span class="brand-mark">✦</span>i<span class="hate">Hate</span>Pdf</a>
+  <nav class="topnav" aria-label="Navegación principal"><a class="active" href="#herramientas">Herramientas</a><a href="/editor">Editor visual</a><a class="nav-primary" href="/editor-word">Editor de documentos ↗</a></nav>
 </header>
 
 <main>
-  <section class="editor-promo"><div><strong>Editor avanzado tipo Word</strong><p>Abre un PDF, modifica su contenido directamente y descarga en PDF o Word.</p></div><a href="/editor-word">Editar documento →</a></section>
-  <section class="editor-promo"><div><strong>Nuevo: editor visual de PDF</strong><p>Previsualiza páginas, reorganiza, gira, elimina y añade texto directamente sobre el documento.</p></div><a href="/editor">Abrir editor visual →</a></section>
-  <section class="grid" id="tool-grid">
+  <section class="hero" aria-labelledby="hero-title">
+    <div><span class="eyebrow">Tu espacio de trabajo PDF</span><h1 id="hero-title">Tus documentos.<br><span>Sin complicaciones.</span></h1><p>Edita, convierte, organiza y protege archivos PDF con herramientas prácticas. Una experiencia cuidada, sin distracciones y desde tu navegador.</p>
+    <div class="hero-actions"><a class="btn btn-gold" href="#herramientas">Explorar herramientas ↘</a><a class="btn" href="/editor">Abrir editor visual ↗</a></div></div>
+    <div class="hero-art" aria-hidden="true"><div class="mock-document"><div class="mock-line"></div><div class="mock-line medium"></div><div class="mock-line"></div><div class="mock-line short"></div><div class="mock-line medium"></div></div><span class="art-badge">✦ PDF STUDIO</span></div>
+  </section>
+  <div class="section-head" id="editores"><div><span class="eyebrow">Espacios de edición</span><h2>Un editor para cada trabajo</h2><p>Elige cómo quieres trabajar con tu documento.</p></div></div>
+  <section class="workspace-grid" aria-label="Editores PDF">
+    <article class="editor-promo"><div><div class="promo-icon">✎</div><strong>Editor de documentos</strong><p>Trabaja sobre el contenido como en un procesador de texto y exporta en PDF o Word. Ideal para cambiar párrafos, títulos y tablas.</p></div><a href="/editor-word">Abrir editor de documentos ↗</a></article>
+    <article class="editor-promo"><div><div class="promo-icon">▧</div><strong>Editor visual</strong><p>Previsualiza cada página, añade texto, dibujos, firmas e imágenes, rota y reorganiza las páginas sin perder de vista el PDF original.</p></div><a href="/editor">Abrir editor visual ↗</a></article>
+  </section>
+  <section id="herramientas" aria-labelledby="tools-title">
+    <div class="section-head"><div><span class="eyebrow">Colección de herramientas</span><h2 id="tools-title">Todo lo que necesitas para tus PDF</h2><p>Busca una herramienta o explora por categoría.</p></div><span id="tool-count" class="tool-count" aria-live="polite"></span></div>
+    <div class="tool-controls"><label class="search-field"><span aria-hidden="true">⌕</span><input id="tool-search" type="search" placeholder="Buscar: comprimir, unir, convertir..." aria-label="Buscar herramientas" autocomplete="off"></label><div class="chips" role="group" aria-label="Filtrar herramientas"><button class="chip active" data-filter="all" aria-pressed="true">Todas</button><button class="chip" data-filter="organizar" aria-pressed="false">Organizar</button><button class="chip" data-filter="convertir" aria-pressed="false">Convertir</button><button class="chip" data-filter="editar" aria-pressed="false">Editar</button><button class="chip" data-filter="seguridad" aria-pressed="false">Seguridad</button></div></div>
+    <div class="grid" id="tool-grid">
 
     <div class="card" data-tool="merge">
       <div class="icon">🧩</div>
@@ -108,21 +119,19 @@
       <p>Intenta arreglar un PDF dañado</p>
     </div>
 
-  </section>
+  </div><p id="empty-tools" hidden>No encontramos herramientas para esa búsqueda. Prueba con otra palabra o categoría.</p></section>
 </main>
 
 <!-- MODAL -->
 <div id="modal-overlay" class="modal-overlay hidden">
-  <div class="modal">
-    <button id="modal-close" class="modal-close">✕</button>
-    <h2 id="modal-title">Herramienta</h2>
-    <div id="modal-body"></div>
-    <div id="modal-status"></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-lead">
+    <button type="button" id="modal-close" class="modal-close" aria-label="Cerrar herramienta">×</button>
+    <h2 id="modal-title">Herramienta</h2><p id="modal-lead" class="modal-lead"></p>
+    <div id="modal-body"></div><div class="progress-track" id="modal-progress" hidden><div class="progress-bar" id="modal-progress-bar"></div></div><div id="modal-status" role="status" aria-live="polite"></div>
   </div>
 </div>
-
 <footer>
-  <p>iHatePdf — proyecto de código abierto. Procesamiento temporal, tus archivos se borran después de cada descarga.</p>
+  <p>iHatePdf · Herramientas gratuitas y de código abierto. Tus archivos se procesan temporalmente en el servidor.</p>
 </footer>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>
