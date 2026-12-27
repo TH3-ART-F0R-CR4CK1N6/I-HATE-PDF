@@ -141,32 +141,79 @@ const modalStatus = document.getElementById("modal-status");
 const closeBtn = document.getElementById("modal-close");
 
 let selectedFiles = [];
+let processing = false;
+let activeRequest = null;
+let previousFocus = null;
+const categories = {
+  organizar:["merge","split","rotate","extract","remove-pages","page-numbers"],
+  convertir:["pdf-to-jpg","jpg-to-pdf","pdf-to-word","word-to-pdf"],
+  editar:["compress","watermark","repair"],
+  seguridad:["protect","unlock"]
+};
+const searchInput = document.getElementById("tool-search");
+const toolCards = [...document.querySelectorAll(".card")];
+let selectedCategory = "all";
+function filterTools(){
+  const query=(searchInput?.value||"").trim().toLocaleLowerCase("es");
+  let count=0;
+  toolCards.forEach(card=>{
+    const categoryOk=selectedCategory==="all"||(categories[selectedCategory]||[]).includes(card.dataset.tool);
+    const text=(card.textContent||"").toLocaleLowerCase("es");
+    const visible=categoryOk&&text.includes(query);
+    card.hidden=!visible;if(visible)count++;
+  });
+  document.getElementById("empty-tools").hidden=count>0;
+  document.getElementById("tool-count").textContent=count+" herramientas";
+}
+searchInput?.addEventListener("input",filterTools);
+document.querySelectorAll("[data-filter]").forEach(btn=>btn.addEventListener("click",()=>{
+  selectedCategory=btn.dataset.filter;
+  document.querySelectorAll("[data-filter]").forEach(b=>{const on=b===btn;b.classList.toggle("active",on);b.setAttribute("aria-pressed",String(on))});
+  filterTools();
+}));
+filterTools();
+const formatSize=bytes=>bytes<1024?bytes+" B":bytes<1048576?(bytes/1024).toFixed(1)+" KB":(bytes/1048576).toFixed(2)+" MB";
+const isAccepted=(f,tool)=>{
+  const ext="."+f.name.split(".").pop().toLowerCase();
+  return tool.accept.split(",").includes(ext);
+};
 
 document.querySelectorAll(".card").forEach(card => {
+  card.setAttribute("tabindex", "0");
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", card.querySelector("h3")?.textContent || "Abrir herramienta");
   card.addEventListener("click", () => openTool(card.dataset.tool));
+  card.addEventListener("keydown", e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openTool(card.dataset.tool)}});
 });
 
 closeBtn.addEventListener("click", closeModal);
 overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.classList.contains("hidden"))closeModal()});
 
 function closeModal() {
+  if(processing){setStatus("La operación está en curso. Espera a que termine antes de cerrar.", "");return;}
   overlay.classList.add("hidden");
+  document.body.style.overflow="";
   selectedFiles = [];
   modalStatus.textContent = "";
   modalStatus.className = "";
+  document.getElementById("modal-progress").hidden=true;
+  previousFocus?.focus();
 }
 
 function openTool(toolKey) {
   const tool = TOOLS[toolKey];
   if (!tool) return;
   selectedFiles = [];
+  previousFocus=document.activeElement;
   modalTitle.textContent = tool.title;
+  document.getElementById("modal-lead").textContent=document.querySelector('[data-tool="'+toolKey+'"] p')?.textContent||"Selecciona tus archivos y configura las opciones.";
   modalStatus.textContent = "";
   modalStatus.className = "";
 
   let html = `
     <div class="dropzone" id="dropzone">
-      <p>📂 Arrastra tu${tool.multiple ? "s archivo(s)" : " archivo"} aquí<br>o haz clic para seleccionar</p>
+      <p><strong>↥ Arrastra tu${tool.multiple ? "s archivos" : " archivo"} aquí</strong><br>o haz clic para seleccionarlo${tool.multiple ? "s" : ""}</p><small>Formatos admitidos: ${tool.accept.replaceAll(",",", ")} · Máximo 100 MB por solicitud</small>
       <input type="file" id="file-input" accept="${tool.accept}" ${tool.multiple ? "multiple" : ""}>
       <div class="file-list" id="file-list"></div>
     </div>
@@ -190,12 +237,19 @@ function openTool(toolKey) {
 
   modalBody.innerHTML = html;
   overlay.classList.remove("hidden");
+  document.body.style.overflow="hidden";
+  document.getElementById("modal-progress").hidden=true;
+  closeBtn.focus();
 
   const dropzone = document.getElementById("dropzone");
   const fileInput = document.getElementById("file-input");
   const fileListEl = document.getElementById("file-list");
 
-  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.setAttribute("role","button");
+  dropzone.setAttribute("tabindex","0");
+  dropzone.setAttribute("aria-label","Seleccionar archivos");
+  dropzone.addEventListener("click", e => {if(e.target!==fileInput)fileInput.click()});
+  dropzone.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fileInput.click()}});
   dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
   dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
   dropzone.addEventListener("drop", (e) => {
@@ -209,71 +263,57 @@ function openTool(toolKey) {
 }
 
 function handleFiles(fileList, tool, fileListEl) {
-  const files = Array.from(fileList);
-  selectedFiles = tool.multiple ? files : files.slice(0, 1);
-  fileListEl.innerHTML = selectedFiles.map(f => `• ${f.name}`).join("<br>");
+  const files=Array.from(fileList);
+  const invalid=files.filter(f=>!isAccepted(f,tool));
+  if(invalid.length){setStatus("Formato no compatible: "+invalid.map(f=>f.name).join(", "),"error");return}
+  const next=tool.multiple?files:files.slice(0,1);
+  if(next.reduce((n,f)=>n+f.size,0)>100*1024*1024){setStatus("La selección supera los 100 MB permitidos por solicitud.","error");return}
+  selectedFiles=next;
+  fileListEl.replaceChildren();
+  selectedFiles.forEach((file,index)=>{
+    const item=document.createElement("div");item.className="file-item";
+    const name=document.createElement("span");name.textContent=(index+1)+". "+file.name;
+    const size=document.createElement("small");size.textContent=formatSize(file.size);
+    item.append(name,size);fileListEl.append(item);
+  });
+  setStatus(selectedFiles.length+" archivo(s) listo(s) para procesar.","");
 }
 
 async function submitTool(toolKey) {
-  const tool = TOOLS[toolKey];
-  if (selectedFiles.length === 0) {
-    setStatus("Por favor selecciona al menos un archivo.", "error");
-    return;
+  const tool=TOOLS[toolKey];
+  if(processing)return;
+  if(selectedFiles.length===0){setStatus("Selecciona al menos un archivo para continuar.","error");return}
+  if(toolKey==="merge"&&selectedFiles.length<2){setStatus("Para unir archivos necesitas al menos dos PDF.","error");return}
+  for(const field of tool.fields){const value=document.getElementById("f-"+field.name)?.value.trim();
+    if(field.name==="password"&&!value){setStatus("Escribe la contraseña para continuar.","error");return}
+    if(field.name==="text"&&!value){setStatus("Escribe el texto de la marca de agua.","error");return}
+    if(field.name==="ranges"&&!value&&(toolKey==="extract"||toolKey==="remove-pages"||(toolKey==="split"&&document.getElementById("f-mode")?.value==="ranges"))){setStatus("Indica las páginas o rangos (por ejemplo 1-3,5).","error");return}
   }
-
-  const formData = new FormData();
-  if (tool.multiple) {
-    selectedFiles.forEach(f => formData.append("files", f));
-  } else {
-    formData.append("file", selectedFiles[0]);
-  }
-
-  tool.fields.forEach(field => {
-    const el = document.getElementById(`f-${field.name}`);
-    if (el) formData.append(field.name, el.value);
-  });
-
-  const submitBtn = document.getElementById("submit-btn");
-  submitBtn.disabled = true;
-  submitBtn.textContent = "Procesando...";
-  setStatus("Procesando tu archivo, esto puede tardar unos segundos...", "");
-
-  try {
-    const res = await fetch(tool.endpoint, { method: "POST", body: formData });
-    if (!res.ok) {
-      let msg = "Ocurrió un error procesando el archivo.";
-      try {
-        const errJson = await res.json();
-        if (errJson.error) msg = errJson.error;
-      } catch (_) {}
-      setStatus(msg, "error");
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Procesar";
-      return;
-    }
-
-    const blob = await res.blob();
-    const disposition = res.headers.get("Content-Disposition") || "";
-    let filename = "resultado";
-    const match = disposition.match(/filename="?([^"]+)"?/);
-    if (match) filename = match[1];
-
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
-
-    setStatus("¡Listo! Tu archivo se ha descargado.", "success");
-  } catch (err) {
-    setStatus("Error de conexión con el servidor.", "error");
-  } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = "Procesar";
-  }
+  const formData=new FormData();
+  if(tool.multiple)selectedFiles.forEach(f=>formData.append("files",f));else formData.append("file",selectedFiles[0]);
+  tool.fields.forEach(field=>{const el=document.getElementById("f-"+field.name);if(el)formData.append(field.name,el.value)});
+  const button=document.getElementById("submit-btn"),track=document.getElementById("modal-progress"),bar=document.getElementById("modal-progress-bar");
+  processing=true;button.disabled=true;button.textContent="Procesando…";closeBtn.disabled=true;track.hidden=false;bar.style.width="0%";
+  setStatus("Preparando y subiendo archivos…","");
+  try{
+    const result=await new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();activeRequest=xhr;xhr.open("POST",tool.endpoint);xhr.responseType="blob";xhr.timeout=300000;
+      xhr.upload.onprogress=e=>{if(e.lengthComputable){bar.style.width=Math.round(e.loaded/e.total*85)+"%";setStatus("Subiendo archivos: "+Math.round(e.loaded/e.total*100)+"%","")}};
+      xhr.upload.onload=()=>{bar.style.width="90%";setStatus("Procesando el documento en el servidor…","")};
+      xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve({blob:xhr.response,disposition:xhr.getResponseHeader("Content-Disposition")||""});else{xhr.response.text().then(t=>{let message="No se pudo procesar el archivo (HTTP "+xhr.status+").";try{message=JSON.parse(t).error||message}catch(_){}reject(Error(message))}).catch(()=>reject(Error("No se pudo procesar el archivo.")))}};
+      xhr.onerror=()=>reject(Error("No hay conexión con el servidor."));
+      xhr.ontimeout=()=>reject(Error("El procesamiento superó el tiempo de espera."));
+      xhr.send(formData);
+    });
+    const matched=result.disposition.match(/filename\*?=(?:UTF-8''|["']?)([^;"']+)/i);
+    const fileName=matched?decodeURIComponent(matched[1].trim()):"resultado.pdf";
+    const url=URL.createObjectURL(result.blob),link=document.createElement("a");
+    link.href=url;link.download=fileName;document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    bar.style.width="100%";
+    setStatus("¡Listo! Se descargó "+fileName+".","success");
+  }catch(error){setStatus(error.message||"Ocurrió un error inesperado.","error")}
+  finally{processing=false;activeRequest=null;button.disabled=false;button.textContent="Procesar archivo";closeBtn.disabled=false}
 }
 
 function setStatus(msg, type) {
